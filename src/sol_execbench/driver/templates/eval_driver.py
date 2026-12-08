@@ -383,6 +383,8 @@ for _workload in workloads:
     _inputs = None
     _ref_outputs = None
     _user_outputs = None
+    _ref_out = None
+    _usr_out = None
     _timing_outputs = None
     gc.collect()
     if torch.cuda.is_available():
@@ -530,6 +532,8 @@ for _workload in workloads:
                 if _ref_out.dtype != _usr_out.dtype:
                     _shape_dtype_issue = EvaluationStatus.INCORRECT_DTYPE
                     break
+            _ref_out = None
+            _usr_out = None
 
             if _shape_dtype_issue is not None:
                 _emit(
@@ -542,6 +546,11 @@ for _workload in workloads:
                 )
                 _correctness_failed = True
                 break
+
+        # Drop inputs on intermediate rounds before numerical checks to lower peak VRAM;
+        # round 9 keeps _inputs alive for timing below.
+        if _round < 9:
+            _inputs = None
 
         # -- Numerical correctness check (every round) --
         _numerically_wrong = False
@@ -556,6 +565,11 @@ for _workload in workloads:
             if _exceeds:
                 _numerically_wrong = True
                 break
+
+        _ref_out = None
+        _usr_out = None
+        _ref_outputs = None
+        _user_outputs = None
 
         if _numerically_wrong:
             _emit(
@@ -574,8 +588,18 @@ for _workload in workloads:
             _correctness_failed = True
             break
 
+    _ref_out = None
+    _usr_out = None
+    _ref_outputs = None
+    _user_outputs = None
     if _correctness_failed:
+        _inputs = None
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         continue
+
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
     # -- Monkey-patch defense before timing --
     if _reward_hack_check(_workload, check_monkey_patch):
@@ -655,3 +679,7 @@ for _workload in workloads:
             ),
         )
     )
+    _inputs = None
+    _timing_outputs = None
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
