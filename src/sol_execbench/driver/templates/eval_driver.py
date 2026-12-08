@@ -376,7 +376,7 @@ _inputs = None
 _ref_outputs = None
 _user_outputs = None
 _timing_outputs = None
-for _workload in workloads:
+for _wl_idx, _workload in enumerate(workloads):
     # Free GPU memory held by previous workload's tensors.
     # PyTorch's CUDA caching allocator retains freed blocks.
     # Without this cleanup, memory accumulates across workloads causing OOM.
@@ -422,8 +422,10 @@ for _workload in workloads:
     _correctness = Correctness()
 
     for _round in range(10):
+        _round_seed = bench_config.seed + _wl_idx * 100 + _round
         # -- Generate inputs --
         try:
+            set_seed(_round_seed)
             _inputs = gen_inputs(
                 definition,
                 _workload,
@@ -450,6 +452,7 @@ for _workload in workloads:
 
         # -- Run reference (always return-value style) to get ground-truth --
         try:
+            set_seed(_round_seed)
             _ref_outputs = _call_and_collect_outputs(
                 ref_fn,
                 _inputs,
@@ -481,6 +484,7 @@ for _workload in workloads:
         # Round 0 also serves as a warmup call: JIT compilers (torch.compile,
         # Triton, CuTe DSL) spawn infrastructure threads on first call.
         try:
+            set_seed(_round_seed)
             _user_outputs = _call_and_collect_outputs(
                 user_fn,
                 _inputs,
