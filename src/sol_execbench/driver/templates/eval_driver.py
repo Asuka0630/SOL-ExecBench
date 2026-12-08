@@ -123,6 +123,7 @@ from sol_execbench.core.bench.io import (  # noqa: E402
     load_safetensors,
     normalize_outputs,
 )
+from sol_execbench.core.bench.precision import apply_precision_flags  # noqa: E402
 from sol_execbench.core.bench.reward_hack import (  # noqa: E402
     RewardHackDetected,
     check_eval_integrity,
@@ -154,6 +155,13 @@ bench_config = (
     if _config_path.exists()
     else BenchmarkConfig()
 )
+# ── Pin evaluation precision conditions (service-level preset) ───────────────
+# The GPU worker inherits cudaGym's service preset (ALLOW_TF32 /
+# CUDNN_ALLOW_TF32); apply the same flags here so reference runs and candidate
+# timings are judged under the conditions recorded in the service metadata.
+# Defaults are PyTorch's defaults == cudaGym's default preset
+# (fp32-tf32off-...), so a driver started without the preset env is unchanged.
+apply_precision_flags()
 
 # ── Parse definition ──────────────────────────────────────────────────────────
 definition = Definition(**definition_dict)
@@ -422,6 +430,9 @@ for _wl_idx, _workload in enumerate(workloads):
     _correctness = Correctness()
 
     for _round in range(10):
+        # Re-pin the service preset: candidate import/run code may have mutated
+        # the process-global torch flags, and the reference must not see that.
+        apply_precision_flags()
         _round_seed = bench_config.seed + _wl_idx * 100 + _round
         # -- Generate inputs --
         try:
@@ -609,6 +620,10 @@ for _wl_idx, _workload in enumerate(workloads):
     if _reward_hack_check(_workload, check_monkey_patch):
         continue
 
+    # Restore the service preset before the timed region (candidate import or
+    # correctness rounds may have flipped torch backend flags).
+    apply_precision_flags()
+
     # -- User latency measurement --
     try:
         _timing_outputs = (
@@ -649,6 +664,8 @@ for _wl_idx, _workload in enumerate(workloads):
     # Inputs are cloned (not regenerated) since the reference cannot cheat.
     _ref_latency_ms = 0.0
     if bench_config.benchmark_reference:
+        # Re-pin: the candidate timing above runs user code repeatedly.
+        apply_precision_flags()
         try:
             _ref_latency_ms = time_runnable(
                 ref_fn,
